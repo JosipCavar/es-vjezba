@@ -1,0 +1,418 @@
+### Elasticsearch Vježba - Sve queries
+### Indeks: knjige i filmovi
+
+# ============================================================
+# KORAK 1 — Provjera okruženja
+# ============================================================
+
+### Provjera da Elasticsearch radi
+GET http://localhost:9200
+
+### Provjera zdravlja klastera
+GET http://localhost:9200/_cat/health?v
+
+### Popis svih indeksa
+GET http://localhost:9200/_cat/indices?v
+
+
+# ============================================================
+# KORAK 2 — Kreiranje indeksa knjige s mappingom
+# ============================================================
+
+### Kreiranje indeksa knjige s hrvatskim analyzerom i mappingom
+PUT http://localhost:9200/knjige
+Content-Type: application/json
+
+{
+  "settings": {
+    "analysis": {
+      "analyzer": {
+        "hrvatski_analyzer": {
+          "tokenizer": "standard",
+          "filter": ["lowercase", "asciifolding"]
+        }
+      }
+    }
+  },
+  "mappings": {
+    "properties": {
+      "naslov": {
+        "type": "text",
+        "analyzer": "hrvatski_analyzer",
+        "fields": {
+          "keyword": { "type": "keyword" }
+        }
+      },
+      "autor": { "type": "keyword" },
+      "zanr": { "type": "keyword" },
+      "opis": { "type": "text", "analyzer": "hrvatski_analyzer" },
+      "godina": { "type": "integer" },
+      "cijena": { "type": "double" },
+      "dostupno": { "type": "boolean" }
+    }
+  }
+}
+
+
+# ============================================================
+# KORAK 3 — Unos podataka pomoću Bulk API-ja
+# ============================================================
+
+### Unos 5 knjiga odjednom
+POST http://localhost:9200/knjige/_bulk
+Content-Type: application/json
+
+{ "index": { "_id": "1" } }
+{ "naslov": "Na Drini ćuprija", "autor": "Ivo Andrić", "zanr": "roman", "opis": "Povijesni roman o mostu, ljudima i vremenu.", "godina": 1945, "cijena": 18.50, "dostupno": true }
+{ "index": { "_id": "2" } }
+{ "naslov": "Derviš i smrt", "autor": "Meša Selimović", "zanr": "roman", "opis": "Filozofski roman o vlasti, pravdi i ljudskoj sudbini.", "godina": 1966, "cijena": 22.00, "dostupno": true }
+{ "index": { "_id": "3" } }
+{ "naslov": "Tvrđava", "autor": "Meša Selimović", "zanr": "roman", "opis": "Roman o čovjeku, društvu i borbi za smisao.", "godina": 1970, "cijena": 20.00, "dostupno": false }
+{ "index": { "_id": "4" } }
+{ "naslov": "Travnička hronika", "autor": "Ivo Andrić", "zanr": "povijesni roman", "opis": "Priča o diplomatskom i društvenom životu u Travniku.", "godina": 1942, "cijena": 19.90, "dostupno": true }
+{ "index": { "_id": "5" } }
+{ "naslov": "Zločin i kazna", "autor": "Fjodor Dostojevski", "zanr": "roman", "opis": "Psihološki roman o krivnji, savjesti i iskupljenju.", "godina": 1866, "cijena": 24.50, "dostupno": true }
+
+### Provjera broja dokumenata
+GET http://localhost:9200/knjige/_count
+
+
+# ============================================================
+# KORAK 4 — Zadatak 3: Full-text pretraga (match query)
+# ============================================================
+
+### Match query - knjige koje u opisu imaju pojam "roman"
+GET http://localhost:9200/knjige/_search
+Content-Type: application/json
+
+{
+  "query": {
+    "match": {
+      "opis": "roman"
+    }
+  }
+}
+
+###
+
+### Match query - pretraga po naslovu s dijakriticima (asciifolding)
+GET http://localhost:9200/knjige/_search
+Content-Type: application/json
+
+{
+  "query": {
+    "match": {
+      "naslov": "cuprija"
+    }
+  }
+}
+
+###
+
+### Match query - knjige povezane s pojmovima "pravdi" i "sudbini"
+GET http://localhost:9200/knjige/_search
+Content-Type: application/json
+
+{
+  "query": {
+    "match": {
+      "opis": "pravdi sudbini"
+    }
+  }
+}
+
+
+# ============================================================
+# KORAK 5 — Zadatak 4: Term, Range i Bool query
+# ============================================================
+
+### Term query - točna pretraga po autoru (keyword polje)
+GET http://localhost:9200/knjige/_search
+Content-Type: application/json
+
+{
+  "query": {
+    "term": {
+      "autor": "Ivo Andrić"
+    }
+  }
+}
+
+###
+
+### Range query - knjige objavljene nakon 1950. godine
+GET http://localhost:9200/knjige/_search
+Content-Type: application/json
+
+{
+  "query": {
+    "range": {
+      "godina": { "gte": 1950 }
+    }
+  }
+}
+
+###
+
+### Bool query - dostupne knjige, cijena <= 22, opis sadrži "roman", sortirano po cijeni
+GET http://localhost:9200/knjige/_search
+Content-Type: application/json
+
+{
+  "query": {
+    "bool": {
+      "must": [
+        { "match": { "opis": "roman" } }
+      ],
+      "filter": [
+        { "term": { "dostupno": true } },
+        { "range": { "cijena": { "lte": 22 } } }
+      ]
+    }
+  },
+  "sort": [
+    { "cijena": "asc" }
+  ]
+}
+
+
+# ============================================================
+# KORAK 6 — Zadatak 5: Analyzer i tokenizacija
+# ============================================================
+
+### Analyze - tokenizacija teksta s hrvatskim analyzerom
+POST http://localhost:9200/knjige/_analyze
+Content-Type: application/json
+
+{
+  "analyzer": "hrvatski_analyzer",
+  "text": "Na Drini ćuprija"
+}
+
+###
+
+### Analyze - primjer s dijakriticima i interpunkcijom
+POST http://localhost:9200/knjige/_analyze
+Content-Type: application/json
+
+{
+  "analyzer": "hrvatski_analyzer",
+  "text": "Brzi smeđi most preko rijeke!"
+}
+
+
+# ============================================================
+# KORAK 7 — Zadatak 6: Agregacije
+# ============================================================
+
+### Agregacija 1 - broj knjiga po autoru
+GET http://localhost:9200/knjige/_search
+Content-Type: application/json
+
+{
+  "size": 0,
+  "aggs": {
+    "knjige_po_autoru": {
+      "terms": { "field": "autor" }
+    }
+  }
+}
+
+###
+
+### Agregacija 2 - prosječna cijena po žanru
+GET http://localhost:9200/knjige/_search
+Content-Type: application/json
+
+{
+  "size": 0,
+  "aggs": {
+    "po_zanru": {
+      "terms": { "field": "zanr" },
+      "aggs": {
+        "prosjecna_cijena": {
+          "avg": { "field": "cijena" }
+        }
+      }
+    }
+  }
+}
+
+###
+
+### Agregacija 3 - najskuplja knjiga po žanru
+GET http://localhost:9200/knjige/_search
+Content-Type: application/json
+
+{
+  "size": 0,
+  "aggs": {
+    "po_zanru": {
+      "terms": { "field": "zanr" },
+      "aggs": {
+        "najskuplja": {
+          "max": { "field": "cijena" }
+        }
+      }
+    }
+  }
+}
+
+###
+
+### Agregacija 4 - broj dostupnih i nedostupnih knjiga
+GET http://localhost:9200/knjige/_search
+Content-Type: application/json
+
+{
+  "size": 0,
+  "aggs": {
+    "po_dostupnosti": {
+      "terms": { "field": "dostupno" }
+    }
+  }
+}
+
+
+# ============================================================
+# ZAVRŠNI ZADATAK — Indeks filmovi
+# ============================================================
+
+### Kreiranje indeksa filmovi s mappingom
+PUT http://localhost:9200/filmovi
+Content-Type: application/json
+
+{
+  "settings": {
+    "analysis": {
+      "analyzer": {
+        "hrvatski_analyzer": {
+          "tokenizer": "standard",
+          "filter": ["lowercase", "asciifolding"]
+        }
+      }
+    }
+  },
+  "mappings": {
+    "properties": {
+      "naslov": {
+        "type": "text",
+        "analyzer": "hrvatski_analyzer",
+        "fields": {
+          "keyword": { "type": "keyword" }
+        }
+      },
+      "redatelj": { "type": "keyword" },
+      "zanr": { "type": "keyword" },
+      "opis": { "type": "text", "analyzer": "hrvatski_analyzer" },
+      "godina": { "type": "integer" },
+      "ocjena": { "type": "double" },
+      "dostupno": { "type": "boolean" }
+    }
+  }
+}
+
+###
+
+### Unos 8 filmova pomoću Bulk API-ja
+POST http://localhost:9200/filmovi/_bulk
+Content-Type: application/json
+
+{ "index": { "_id": "1" } }
+{ "naslov": "Inception", "redatelj": "Christopher Nolan", "zanr": "sci-fi", "opis": "Thriller o kradji snova i podsvijesti.", "godina": 2010, "ocjena": 8.8, "dostupno": true }
+{ "index": { "_id": "2" } }
+{ "naslov": "The Dark Knight", "redatelj": "Christopher Nolan", "zanr": "akcija", "opis": "Batman se bori protiv ludog zlikovca Jokera u Gothamu.", "godina": 2008, "ocjena": 9.0, "dostupno": true }
+{ "index": { "_id": "3" } }
+{ "naslov": "Interstellar", "redatelj": "Christopher Nolan", "zanr": "sci-fi", "opis": "Astronauti putuju kroz crnu rupu u potrazi za novim domom.", "godina": 2014, "ocjena": 8.6, "dostupno": true }
+{ "index": { "_id": "4" } }
+{ "naslov": "Parasite", "redatelj": "Bong Joon-ho", "zanr": "drama", "opis": "Korejska drama o klasnim razlikama i preziviljavanju.", "godina": 2019, "ocjena": 8.5, "dostupno": true }
+{ "index": { "_id": "5" } }
+{ "naslov": "The Godfather", "redatelj": "Francis Ford Coppola", "zanr": "drama", "opis": "Prica o mocnoj mafijaskoj obitelji i nasljedstvu vlasti.", "godina": 1972, "ocjena": 9.2, "dostupno": true }
+{ "index": { "_id": "6" } }
+{ "naslov": "Whiplash", "redatelj": "Damien Chazelle", "zanr": "drama", "opis": "Mladi bubnjar bori se za savrsенstvo pod pritiskom strogog profesora.", "godina": 2014, "ocjena": 8.5, "dostupno": false }
+{ "index": { "_id": "7" } }
+{ "naslov": "The Matrix", "redatelj": "Lana Wachowski", "zanr": "sci-fi", "opis": "Haker otkriva da je stvarnost samo simulacija.", "godina": 1999, "ocjena": 8.7, "dostupno": true }
+{ "index": { "_id": "8" } }
+{ "naslov": "Schindler's List", "redatelj": "Steven Spielberg", "zanr": "drama", "opis": "Istinita prica o spasavanju Zidova tijekom Drugog svjetskog rata.", "godina": 1993, "ocjena": 8.9, "dostupno": false }
+
+###
+
+### Match query - filmovi koji u opisu imaju pojam "drama"
+GET http://localhost:9200/filmovi/_search
+Content-Type: application/json
+
+{
+  "query": {
+    "match": {
+      "opis": "drama"
+    }
+  }
+}
+
+###
+
+### Term query - filmovi točnog redatelja
+GET http://localhost:9200/filmovi/_search
+Content-Type: application/json
+
+{
+  "query": {
+    "term": {
+      "redatelj": "Christopher Nolan"
+    }
+  }
+}
+
+###
+
+### Range query - filmovi s ocjenom većom od 8.0
+GET http://localhost:9200/filmovi/_search
+Content-Type: application/json
+
+{
+  "query": {
+    "range": {
+      "ocjena": { "gt": 8.0 }
+    }
+  }
+}
+
+###
+
+### Bool query - dostupni filmovi, ocjena >= 7, opis sadrži "priča"
+GET http://localhost:9200/filmovi/_search
+Content-Type: application/json
+
+{
+  "query": {
+    "bool": {
+      "must": [
+        { "match": { "opis": "priča" } }
+      ],
+      "filter": [
+        { "term": { "dostupno": true } },
+        { "range": { "ocjena": { "gte": 7 } } }
+      ]
+    }
+  }
+}
+
+###
+
+### Agregacija - broj filmova po žanru i prosječna ocjena unutar svakog žanra
+GET http://localhost:9200/filmovi/_search
+Content-Type: application/json
+
+{
+  "size": 0,
+  "aggs": {
+    "po_zanru": {
+      "terms": { "field": "zanr" },
+      "aggs": {
+        "prosjecna_ocjena": {
+          "avg": { "field": "ocjena" }
+        }
+      }
+    }
+  }
+}
